@@ -1,88 +1,159 @@
-# memory-agent
+# Memory Agent
 
-A 4-agent AI dev team that remembers its engineering decisions across sessions through a shared memory server (MCP), plus an eval that measures whether the memory actually helps.
+**A team of AI agents that remembers its own engineering decisions, using a shared memory server over MCP.**
 
-**The problem.** In session 1 the team picks gRPC. In session 4 someone asks for a new feature, and the agents, which start blank every session, quietly build it with REST. Pasting the full history into every prompt fixes that, but the cost grows every session. Saving everything to a memory store is cheaper, but it fills up with junk and outdated facts.
+[![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](requirements.txt)
+[![MCP](https://img.shields.io/badge/MCP-memory%20server-191919)](memory/server.py)
+[![LangGraph](https://img.shields.io/badge/LangGraph-4%20agents-1C3C3C)](agents/team.py)
+[![Tests](https://img.shields.io/badge/tests-pytest-0A9EDC?logo=pytest&logoColor=white)](tests)
 
-**The approach.** Keep a small, clean memory: extract only durable decisions, drop duplicates, replace decisions that changed, and never let an agent's own guess overwrite what the stakeholder said.
+---
 
-## Results
+## Overview
 
-Held-out test set: 12 scenarios, 6 sessions each, 3 runs per mode (144 runs), `claude-haiku-5-5`. Scores cover sessions 2 to 6.
+AI agents start every session blank. A team can pick gRPC in session 1, then quietly build the next feature with REST in session 4, because nobody remembers the decision.
 
-| Mode | Sessions with every decision right | Decisions broken | Tokens per project | Retrieval precision | Facts stored |
-|---|---|---|---|---|---|
-| No memory | 0.0% | 64.2% | 31,123 | n/a | 0 |
-| Full history in every prompt | 95.0% | 1.0% | 77,843 | n/a | n/a |
-| Naive memory (save everything) | 68.9% | 6.8% | 56,177 | 78% | 149.3 |
-| **Memory pipeline** | **91.7%** | **1.7%** | **55,201** | **96%** | **5.3** |
+There are two obvious fixes, and both have a catch:
 
-- **Against naive memory:** +22.8 points of session success (95% CI +8.3 to +39.5) for about the same tokens.
-- **Against full history:** 29% fewer total tokens (95% CI 25% to 33%), counting the pipeline's own LLM calls. Accuracy was 3.3 points lower, and the CI (-11.7 to +3.9) includes zero, so this test can't tell the two apart.
-- **Changed decisions:** the pipeline ended with the new decision active and the old one retired in 23 of 24 runs.
+- **Paste the full history into every prompt.** It works, but the cost grows every session.
+- **Save everything to a memory store.** It's cheaper, but the memory fills up with junk and outdated facts.
 
-Token savings depend on project length. Cumulative tokens through each session:
+This project keeps a **small, clean memory** instead. After each session it saves only lasting decisions, skips duplicates, replaces decisions that changed, and stops agents from overwriting what the stakeholder said. Then it measures whether that helps.
 
-| Mode | s1 | s2 | s3 | s4 | s5 | s6 |
-|---|---|---|---|---|---|---|
-| Full history | 5,341 | 14,033 | 25,063 | 39,473 | 56,874 | 77,843 |
-| Memory pipeline | 8,251 | 18,262 | 27,557 | 36,825 | 45,972 | 55,201 |
+### Key results
 
-Memory costs **more** for the first three sessions and breaks even in session 4.
+Held-out test set: 12 scenarios, 6 sessions each, 3 runs per mode (144 runs).
+
+| Mode | Sessions with every decision right | Tokens per project | Retrieval precision | Facts stored |
+|---|---|---|---|---|
+| No memory | 0.0% | 31,123 | n/a | 0 |
+| Naive memory (save everything) | 68.9% | 56,177 | 78% | 149 |
+| Full history in every prompt | 95.0% | 77,843 | n/a | n/a |
+| **Memory pipeline (this project)** | **91.7%** | **55,201** | **96%** | **5** |
+
+<p align="center">
+  <img src="docs/figures/session_success.png" alt="Sessions with every decision right: memory pipeline 91.7%, full history 95.0%, naive memory 68.9%, no memory 0%" width="48%">
+  &nbsp;
+  <img src="docs/figures/cumulative_tokens.png" alt="Cumulative tokens by session: full history reaches 77.8k by session 6, memory pipeline reaches 55.2k" width="48%">
+</p>
+
+- **+22.8 points** of session success over naive memory, for about the same tokens
+- **29% fewer tokens** than full history over 6 sessions, with accuracy too close for this test to separate
+- **23 of 24** changed decisions handled correctly
+
+Confidence intervals, method and limitations: **[docs/EVALUATION.md](docs/EVALUATION.md)**
+
+---
 
 ## How it works
 
+```mermaid
+flowchart LR
+    B["Session brief"] --> R["Recall<br/>search_facts"]
+    R --> PM["Product<br/>manager"] --> A["Architect"] --> D["Developer"] --> V["Reviewer"]
+    V -.->|corrections| D
+    V --> X["Extract<br/>lasting decisions"]
+    X --> J{"Compare with<br/>memory"}
+    J -->|new| S["Save"]
+    J -->|duplicate| K["Skip"]
+    J -->|changed by stakeholder| U["Replace old"]
+    J -->|contradicted by agent| N["Block"]
+    S --> M[("Memory server<br/>MCP + SQLite")]
+    U --> M
+    M --> R
 ```
-session brief
-     |
-  recall ---- search_facts (MCP) ----> memory server (SQLite + local embeddings)
-     |                                        ^
-    PM -> architect -> developer -> reviewer  | save_fact / supersede_fact (MCP)
-                          ^------------|      |
-     |                    (corrections)       |
-  write pipeline: extract -> find similar -> judge -> skip / save / supersede / block
-```
 
-- `memory/`: MCP server and client. Facts live in SQLite with `bge-small-en-v1.5` embeddings, searched by cosine similarity.
-- `agents/`: the team as a LangGraph graph. Memory is recalled once per session and shared by all four agents. An early version let each agent search for itself, which cost far more model calls.
-- `pipeline/`: the write side. Superseded facts are kept for history but never returned.
-- `eval/`: scenario generator, scorer, resumable runner, report, and bootstrap confidence intervals.
+1. **Recall.** Each session starts with one memory search, shared by all four agents.
+2. **Build.** The agents plan, design, write a code sketch and review it, wired together with LangGraph.
+3. **Extract.** Only lasting decisions are pulled out, each tagged with who said it: the stakeholder or an agent.
+4. **Reconcile.** Each decision is compared with similar ones in memory, then saved, skipped, swapped in for the old one, or blocked.
 
-**Source authority.** During development, one wrong guess by an agent got saved as a "decision" and misled every later session. The extractor now tags each fact as coming from the stakeholder or an agent, and agent-sourced contradictions are refused. This blocked 12 bad writes in the test runs.
+**Why block agents?** During development, one agent's wrong guess got saved as a "decision", and every later session trusted it. Now only the stakeholder can change a recorded decision. More in **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**.
 
-## How it was measured
+---
 
-- Scenarios are split into 8 dev and 12 test. Prompts and thresholds were tuned on dev only, and the code was committed (`9bc02aa`) before the test run.
-- Scoring uses no LLM. Agents pick from fixed options, so a decision either matches the ground truth or it doesn't. Stored facts are labelled with keyword rules.
-- Two of the 144 runs hit API rate limits and were rerun on the same code.
-- Confidence intervals resample the 12 scenarios, not individual runs.
-
-## Limitations
-
-- The scenarios are synthetic and written for this project. They cover five technology choices, so these results don't show how it does on real codebases.
-- The recall step searches for those same five areas. An open-ended project would need the agents to work out what to look up.
-- "No memory" scores 0% partly by design, since the needed information isn't available to it. Naive memory and full history are the meaningful comparisons.
-- Token counts treat input and output the same and don't use prompt caching, which would make the full-history baseline cheaper.
-- Most of the pipeline's remaining errors happened with the right fact in the prompt: an agent switched to REST anyway.
-- The one missed change came from the reviewer undoing a change the stakeholder had just made, after which the pipeline never recorded it. Extracting from the brief first would probably fix this.
-- Only one model was tested.
-
-## Run it
+## Quick demo (no API key needed)
 
 ```bash
-python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt
-cp .env.example .env    # then add your API key
-.venv/bin/python -m eval.run_eval --set dev --limit 2 --out results/try.jsonl
-.venv/bin/python -m eval.report results/try.jsonl
+git clone https://github.com/Vaibhav100968/memory_agent.git
+cd memory_agent
+python3.12 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+python -m scripts.demo
 ```
 
-Reproduce the tables from the logged runs, with no API calls:
+The demo runs the real MCP server, embeddings and write pipeline. Only the model's replies are scripted, so it's free and repeatable. The first run downloads a small embedding model.
+
+```
+Session 3: An agent quietly drifts to REST
+        agent -> The API uses REST.
+  saved 0, replaced 0, duplicates skipped 0, agent overwrites blocked 1
+
+What is in memory now:
+  [    active] (session 1) The API uses gRPC.
+  [superseded] (session 1) The database is PostgreSQL.
+  [    active] (session 1) Authentication uses JWT tokens.
+  [    active] (session 2) The database is MongoDB.
+```
+
+### Run the full agent team
 
 ```bash
-.venv/bin/python -m eval.report results/test_*.jsonl
-.venv/bin/python -m eval.stats results/test_*.jsonl
+cp .env.example .env    # add your Anthropic API key
+python -m eval.run_eval --set dev --limit 2 --out results/try.jsonl
+python -m eval.report results/try.jsonl
 ```
 
-## Related work
+### Tests
 
-[Zep/Graphiti](https://arxiv.org/abs/2501.13956v1) invalidates outdated facts in a temporal knowledge graph. [Engram](https://github.com/keggan-std/Engram) gives coding agents decision memory over MCP. [LongMemEval](https://arxiv.org/abs/2410.10813v2) is a public benchmark for long-term memory and a natural next test for this system.
+```bash
+pip install -r requirements-dev.txt
+pytest
+```
+
+The tests run offline. One of them checks the headline numbers above against the logged runs.
+
+---
+
+## Repository structure
+
+```
+memory_agent/
+├── memory/
+│   ├── server.py           # MCP server: search, save, supersede, list
+│   ├── store.py            # SQLite facts + embedding search
+│   └── client.py           # Sync MCP client used by the agents
+├── agents/
+│   ├── team.py             # Four agents as a LangGraph graph
+│   └── fields.py           # The technology decisions being tracked
+├── pipeline/
+│   └── write.py            # Extract, dedupe, replace, block
+├── eval/
+│   ├── scenarios.py        # Multi-session test scenarios
+│   ├── run_eval.py         # Runs all four modes, resumable
+│   ├── scoring.py          # Rule-based scoring, no LLM judge
+│   ├── report.py           # Result tables
+│   └── stats.py            # Bootstrap confidence intervals
+├── results/                # Raw logs of all 144 test runs
+├── docs/                   # Architecture, evaluation, figures
+├── examples/               # Stateless call and basic agent loop
+├── scripts/                # Demo, figures, secret scan
+└── tests/                  # Offline unit tests
+```
+
+---
+
+## Documentation
+
+| Doc | What it covers |
+|---|---|
+| [Architecture](docs/ARCHITECTURE.md) | Memory server, agent team, write pipeline, design decisions |
+| [Evaluation](docs/EVALUATION.md) | Method, full results, limitations, how to reproduce |
+
+---
+
+## Built with
+
+Python · Model Context Protocol · LangGraph · Claude · SQLite · FastEmbed
+
+Built by [Vaibhav Gollapalli](https://github.com/Vaibhav100968).
