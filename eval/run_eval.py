@@ -56,7 +56,7 @@ def run_unit(sc, mode, rep):
             after = usage.total()
             rec["pipeline_tokens"] = {"in": after["in"] - mid["in"], "out": after["out"] - mid["out"]}
             if w:
-                rec["write"] = {k: getattr(w, k) for k in ("extracted", "saved", "skipped_duplicate", "superseded", "judge_calls")}
+                rec["write"] = {k: getattr(w, k) for k in ("extracted", "saved", "skipped_duplicate", "superseded", "blocked_agent", "judge_calls")}
             sessions.append(rec)
             history += f"\n=== SESSION {s} ===\n{res['transcript']}\n"
         store = mem.call("list_facts", include_superseded=True) if mem else []
