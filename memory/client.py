@@ -52,7 +52,7 @@ class MemoryClient:
     def tool_specs(self, names=("search_facts",)):
         """Tool definitions in the Anthropic API format, built from what the server advertises."""
         tools = self._run(self.session.list_tools()).tools
-        return [{"name": t.name, "description": t.description, "input_schema": t.inputSchema}
+        return [{"name": t.name, "description": t.description, "input_schema": t.input_schema}
                 for t in tools if t.name in names]
 
     def close(self):
