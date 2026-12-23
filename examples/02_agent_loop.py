@@ -1,4 +1,4 @@
-"""Phase 1: the simplest agent. An LLM in a loop with one tool (a calculator)."""
+"""The simplest agent. An LLM in a loop with one tool (a calculator)."""
 import ast
 import operator
 from dotenv import load_dotenv

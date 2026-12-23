@@ -1,4 +1,4 @@
-"""Phase 0: one LLM call, then prove the model is stateless."""
+"""One LLM call, then prove the model is stateless."""
 from dotenv import load_dotenv
 import anthropic
 
@@ -14,15 +14,15 @@ def ask(messages):
 
 
 print("Call 1: tell it my name")
-print(ask([{"role": "user", "content": "Hi, my name is Vaibhav. Say hi in one short sentence."}]))
+print(ask([{"role": "user", "content": "Hi, my name is Sam. Say hi in one short sentence."}]))
 
 print("\nCall 2: ask for my name, WITHOUT re-sending call 1")
 print(ask([{"role": "user", "content": "What's my name?"}]))
 
 print("\nCall 3: ask again, but re-send the whole history ourselves")
 history = [
-    {"role": "user", "content": "Hi, my name is Vaibhav. Say hi in one short sentence."},
-    {"role": "assistant", "content": "Hi Vaibhav, nice to meet you!"},
+    {"role": "user", "content": "Hi, my name is Sam. Say hi in one short sentence."},
+    {"role": "assistant", "content": "Hi Sam, nice to meet you!"},
     {"role": "user", "content": "What's my name?"},
 ]
 print(ask(history))
