@@ -48,20 +48,18 @@ Confidence intervals, method and limitations: **[docs/EVALUATION.md](docs/EVALUA
 ## How it works
 
 ```mermaid
-flowchart LR
-    B["Session brief"] --> R["Recall<br/>search_facts"]
-    R --> PM["Product<br/>manager"] --> A["Architect"] --> D["Developer"] --> V["Reviewer"]
-    V -.->|corrections| D
-    V --> X["Extract<br/>lasting decisions"]
-    X --> J{"Compare with<br/>memory"}
+flowchart TB
+    M[("Memory server<br/>MCP + SQLite")] -->|recall| T["Agent team<br/>PM, architect, developer, reviewer"]
+    B["Session brief"] --> T
+    T --> X["Extract lasting decisions"]
+    X --> J{"Compare<br/>with memory"}
     J -->|new| S["Save"]
+    J -->|changed by<br/>stakeholder| U["Replace old"]
     J -->|duplicate| K["Skip"]
-    J -->|changed by stakeholder| U["Replace old"]
-    J -->|contradicted by agent| N["Block"]
-    S --> M[("Memory server<br/>MCP + SQLite")]
-    U --> M
-    M --> R
+    J -->|contradicted<br/>by agent| N["Block"]
 ```
+
+Saved and replaced decisions go back to the memory server for the next session.
 
 1. **Recall.** Each session starts with one memory search, shared by all four agents.
 2. **Build.** The agents plan, design, write a code sketch and review it, wired together with LangGraph.
