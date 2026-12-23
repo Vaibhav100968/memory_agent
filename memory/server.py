@@ -12,9 +12,15 @@ store = FactStore(os.environ.get("MEMORY_DB", "memory.db"))
 
 
 @mcp.tool()
-def search_facts(query: str, k: int = 5, min_score: float = 0.45) -> str:
-    """Search saved project facts by meaning. Returns only CURRENT (non-superseded) facts."""
-    return json.dumps(store.search(query, k=k, min_score=min_score))
+def search_facts(queries: list[str], k: int = 4, min_score: float = 0.45) -> str:
+    """Search saved project facts by meaning with ONE or MORE short queries (e.g. ['database', 'authentication']).
+    Returns the deduplicated union of the best matches. Only CURRENT (non-superseded) facts are returned."""
+    best = {}
+    for q in queries:
+        for hit in store.search(q, k=k, min_score=min_score):
+            if hit["id"] not in best or hit["score"] > best[hit["id"]]["score"]:
+                best[hit["id"]] = hit
+    return json.dumps(sorted(best.values(), key=lambda h: -h["score"]))
 
 
 @mcp.tool()
