@@ -122,7 +122,8 @@ def build_graph(rt: Runtime):
         user = _context(state) + f"\nTICKETS:\n" + "\n".join(f"- {t}" for t in state["tickets"])
         out = run_agent(rt, "architect",
             "You are the software architect. Pick exactly one option per technology area and submit with "
-            "submit_design. The team must stay consistent with the decisions already made on this project."
+            "submit_design. Decisions already made on this project are binding: keep them even if another option "
+            "looks like a better fit for the current feature, unless the current brief changes them."
             + rt.note(), user, DESIGN_TOOL)
         return {"design": {f: out.get(f) for f in FIELDS}}
 
@@ -141,7 +142,8 @@ def build_graph(rt: Runtime):
         out = run_agent(rt, "reviewer",
             "You are the code reviewer. Check that the design is consistent with the project's established "
             "decisions. If any technology area conflicts with an established decision, put the correct value "
-            "in corrected_design (only the areas to change) and set approved=false."
+            "in corrected_design (only the areas to change) and set approved=false. Only correct an area when you can "
+            "point to the recorded decision it breaks, never because you would prefer another option."
             + rt.note(), user, REVIEW_TOOL)
         final = dict(state["design"])
         for f, v in (out.get("corrected_design") or {}).items():
