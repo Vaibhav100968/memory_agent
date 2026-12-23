@@ -1,0 +1,6 @@
+anthropic
+python-dotenv
+mcp
+fastembed
+langgraph
+numpy
